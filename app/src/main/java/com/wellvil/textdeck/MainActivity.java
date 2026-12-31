@@ -64,6 +64,9 @@ public class MainActivity extends Activity {
     private LinearLayout tabLayout;
     private LinearLayout topHolder, bottomHolder;
     private LinearLayout toolbarBar;
+    // アップデートのサイン用 (v0.6.1): ツールバーの ⚙ ボタンと、その通常色
+    private TextView toolbarSettingsBtn;
+    private int toolbarSettingsBtnColor;
     private LinearLayout searchBar;
     private EditText searchEdit, replaceEdit;
     private CheckBox regexCheck, caseCheck;
@@ -393,7 +396,27 @@ public class MainActivity extends Activity {
             final String key = it[2];
             b.setOnClickListener(v -> onToolbar(key));
             toolbarBar.addView(b);
+            if ("settings".equals(key)) {
+                toolbarSettingsBtn = b;
+                toolbarSettingsBtnColor = b.getCurrentTextColor();
+            }
         }
+        applyUpdateSign();
+    }
+
+    /** 新しい版がある間はツールバーの ⚙ を金色にする (v0.6.1、通知の代わり)。 */
+    private void applyUpdateSign() {
+        if (toolbarSettingsBtn == null) return;
+        toolbarSettingsBtn.setTextColor(UpdateChecker.hasUpdate(this)
+                ? 0xFFFFC107 : toolbarSettingsBtnColor);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // アップデート確認をアプリ表示に相乗り (間隔制限つき) し、⚙ の色を最新化する
+        UpdateChecker.maybeCheckAsync(this);
+        applyUpdateSign();
     }
 
     private void placeToolbar() {

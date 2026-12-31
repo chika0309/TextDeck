@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.File;
 import java.text.SimpleDateFormat;
@@ -45,6 +46,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = Prefs.load(this);
+        UpdateChecker.maybeCheckAsync(this);
         build();
     }
 
@@ -191,13 +193,49 @@ public class SettingsActivity extends Activity {
         addNoteBelow("フォルダを選ぶと、元ファイルの隣に作れない場合のバックアップも、そのフォルダ内に .bak として作ります（ファイルマネージャから見える場所です）。未設定の場合はアプリ内に保存します。");
         addNoteBelow("アプリ内バックアップは、一覧でタップすると新しいタブで開いて中身を確認できます。元に戻したい場合は、開いたタブを「名前を付けて保存」で元の場所・名前で保存してください。");
 
+        // ---------- アップデート (v0.6.1) ----------
+        LinearLayout cardUpdate = addSection("アップデート");
+        addValueRow(cardUpdate, "アップデートを確認", updateStatusLabel(), v -> {
+            Toast.makeText(this, "確認しています…", Toast.LENGTH_SHORT).show();
+            UpdateChecker.checkNowAsync(this, () -> runOnUiThread(() -> {
+                Toast.makeText(this, UpdateChecker.hasUpdate(this)
+                                ? "新しいバージョン v" + UpdateChecker.latestVersion(this) + " があります"
+                                : "確認しました（最新の状態です）",
+                        Toast.LENGTH_LONG).show();
+                rebuild();
+            }));
+        }, true);
+        addValueRow(cardUpdate, "ダウンロードページを開く", "GitHub Releases", v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,
+                        Uri.parse(UpdateChecker.latestUrl(this))));
+            } catch (Exception e) {
+                Toast.makeText(this, "開けるブラウザがありません。下のアドレスを使ってください",
+                        Toast.LENGTH_LONG).show();
+            }
+        }, false);
+        addNoteInCard(cardUpdate, UpdateChecker.latestUrl(this));
+
         TextView ver = new TextView(this);
-        ver.setText("TextDeck v0.6.0\n作者: wellvil");
+        ver.setText("TextDeck v" + UpdateChecker.currentVersion(this) + "\n作者: wellvil");
         ver.setTextSize(12);
         ver.setTextColor(colSubText);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(20), 0, dp(8));
         root.addView(ver);
+    }
+
+    /** アップデート欄の状態表示 (右側の値)。 */
+    private String updateStatusLabel() {
+        if (UpdateChecker.hasUpdate(this)) {
+            return "新しい版 v" + UpdateChecker.latestVersion(this) + " があります";
+        }
+        if (UpdateChecker.lastCheckAt(this) > 0) {
+            String when = new SimpleDateFormat("M/d HH:mm", Locale.JAPAN)
+                    .format(new Date(UpdateChecker.lastCheckAt(this)));
+            return "最新版です（" + when + " 確認）";
+        }
+        return "まだ確認していません";
     }
 
     // ---------- 行・カードの部品 ----------
