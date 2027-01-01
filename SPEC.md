@@ -348,6 +348,24 @@
   同色＋太字＋下辺にアクセント色の帯を入れ、非アクティブは一段くすませて
   差をはっきりさせる。
 
+### v0.7.1 修正メモ（2027-01-01、versionCode 8）
+- 不具合: ツールバーのアイコンが左に寄り、均等割り付けにならない
+  （実機スクショで確認。9アイコンが左約6割に集まり右側が空白）。
+- 原因: MainActivity.placeToolbar() が toolbarBar を topHolder/bottomHolder へ
+  LayoutParams なしで addView していた。横向き LinearLayout の既定の子
+  LayoutParams は WRAP_CONTENT 幅のため、ツールバー自体が内容幅に縮み、
+  中のアイコンの weight=1 が効かなかった。
+- 修正: placeToolbar() で toolbarBar に
+  LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT) を設定してから
+  addView する（上部・下部どちらの配置でも同じ経路）。
+- 容量計算（smallestScreenWidthDp 基準、アイコン40dp・セパレーター14dp）は
+  実機表示「424dp 中 360dp 使用（あと約1個分）」が正しいことを確認済みで変更なし。
+- 点検メモ: MainActivity 内の他の addView は、縦向き root 直下（既定で
+  MATCH_PARENT 幅になる）、明示 LayoutParams あり、スクロール内容側
+  （内容幅が正）、のいずれかで同種の問題なし。editorFrame のみ横向き
+  editorRow へ LayoutParams なしで追加されているが、スクロール内容として
+  内容幅で決まる設計（updateEditorWidth で幅を管理）のため対象外。
+
 ## 技術方針（案）
 - Java＋Android標準APIのみ、外部ライブラリなし
 - minSdk 26 / targetSdk 34、署名・手動ビルド方式は CalendarDeck と同じ

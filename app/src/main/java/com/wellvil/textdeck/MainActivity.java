@@ -440,6 +440,12 @@ public class MainActivity extends Activity {
     private void placeToolbar() {
         if (toolbarBar.getParent() != null) ((ViewGroup) toolbarBar.getParent()).removeView(toolbarBar);
         toolbarBar.setVisibility(prefs.toolbarVisible ? View.VISIBLE : View.GONE);
+        // v0.7.1: LayoutParams なしで addView すると、横向き LinearLayout
+        // （topHolder/bottomHolder）の既定で WRAP_CONTENT 幅になり、ツールバーが
+        // 画面幅いっぱいに広がらずアイコンの weight=1 が効かず左に寄ってしまう。
+        // 明示的に MATCH_PARENT 幅を与えて均等割り付けを効かせる。
+        toolbarBar.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (prefs.toolbarBottom) bottomHolder.addView(toolbarBar); else topHolder.addView(toolbarBar);
     }
 
