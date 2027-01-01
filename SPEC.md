@@ -386,6 +386,27 @@
 - 変更なし: compareVersions の比較ロジック、照会間隔（成功12時間／失敗1時間）、
   起動時（onResume の maybeCheckAsync）の相乗り方式。
 
+### v0.7.3 修正メモ（2027-01-01、versionCode 10）
+- 実機報告: v0.7.2 の実機（ネット接続あり、ブラウザでは閲覧可能）で
+  「アップデートを確認」を押しても「確認できませんでした（通信エラー）」
+  になる（2027-01-01 20:47）。v0.6.1 時代の 20:03 には同じ環境で照会成功
+  していたため、端末側の照会そのものが GitHub API 側で失敗している可能性が
+  高い（未認証 API のレート制限＝IP 単位 60回/時間が有力候補。モバイル回線の
+  共有 IP では枯渇しやすい）。v0.7.2 の失敗表示自体は正常に働いている。
+- 変更: 照会先を GitHub API（api.github.com/repos/.../releases/latest）から
+  通常の Web ページ（github.com/chika0309/TextDeck/releases/latest）に切替。
+  HttpURLConnection で setInstanceFollowRedirects(false) にしてアクセスし、
+  レスポンスの Location ヘッダー（…/releases/tag/vX.Y.Z）から最新版のタグを
+  取り出す。Location が無い場合はリダイレクトを辿った最終 URL から取る
+  フォールバックも実装。User-Agent は "TextDeck-Android" を明示し、API 用の
+  Accept ヘッダーと JSON パースは廃止。
+- 変更なし: compareVersions による版数比較、update_available /
+  latest_version の保存、照会間隔（成功12時間／失敗1時間）、結果種別と
+  失敗理由（HTTPコード等）の保存・表示（v0.7.2 の仕組み）、ダウンロード
+  ページの URL（releases/latest）。
+- Release 作成と wellvil.com 記事・アプリ台帳の更新は、検出テストの都合で
+  本版の製作タスクには含めない（後から実施）。
+
 ## 技術方針（案）
 - Java＋Android標準APIのみ、外部ライブラリなし
 - minSdk 26 / targetSdk 34、署名・手動ビルド方式は CalendarDeck と同じ
