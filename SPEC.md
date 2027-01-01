@@ -407,6 +407,27 @@
 - Release 作成と wellvil.com 記事・アプリ台帳の更新は、検出テストの都合で
   本版の製作タスクには含めない（後から実施）。
 
+### v0.7.4 修正メモ（2027-01-01、versionCode 11）
+- 根本原因の特定: AndroidManifest.xml に INTERNET パーミッションが無かった。
+  v0.6.1 で UpdateChecker を追加した際に付け忘れたもので、照会は初めから
+  常に例外（通信エラー）になっていた。v0.7.2 の実機で失敗表示が正しく
+  出るようになったことで切り分けが進み、v0.7.3 でもネット接続ありで
+  通信エラーが続いたため、マニフェストを確認して欠落が判明した。
+  なお 20:03 の「照会成功」に見えた表示は、旧版では失敗時も時刻だけ
+  更新して「最新版です」と出す作りだったため、実際には当時から失敗して
+  いた可能性が高い。v0.7.3 で立てた API レート制限の仮説は誤りだった。
+- 変更: AndroidManifest.xml に
+  <uses-permission android:name="android.permission.INTERNET" /> を追加。
+  これ以外のコード変更なし（照会方式は v0.7.3 の Web 方式のまま、
+  失敗表示は v0.7.2 のまま）。
+- 検証: aapt dump permissions でビルド後の APK に INTERNET が含まれる
+  ことを確認。versionCode 11 / versionName 0.7.4、classes.dex ルート配置、
+  apksigner verify 通過、証明書指紋は従来と一致。
+- ついで点検: CompassDeck Widget のマニフェストにも INTERNET が無い
+  ことを確認（本タスクでは変更しない。別途対応が必要）。
+- Release 作成と wellvil.com 記事・アプリ台帳の更新は、検出テスト
+  （仮 Release v0.9.9 が latest の間に実機で検出確認）後に実施する。
+
 ## 技術方針（案）
 - Java＋Android標準APIのみ、外部ライブラリなし
 - minSdk 26 / targetSdk 34、署名・手動ビルド方式は CalendarDeck と同じ
