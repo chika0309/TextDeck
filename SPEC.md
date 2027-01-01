@@ -366,6 +366,26 @@
   editorRow へ LayoutParams なしで追加されているが、スクロール内容として
   内容幅で決まる設計（updateEditorWidth で幅を管理）のため対象外。
 
+### v0.7.2 修正メモ（2027-01-01、versionCode 9）
+- 不具合: Release v0.7.1 公開後、v0.7.0 の実機で設定の「アップデートを確認」を
+  押しても「確認しました（最新の状態です）」と出て v0.7.1 を検出できない
+  （2027-01-01 20:37 実機報告。GitHub API 自体は v0.7.1 を正しく返していた）。
+- 原因: UpdateChecker.check() は例外時に ok=false のまま last_check_at だけ
+  更新し、update_available は前回値（false）のまま残っていた。SettingsActivity
+  のトーストと状態ラベルは hasUpdate=false なら無条件に「最新の状態です／
+  最新版です（時刻 確認）」と表示するため、照会失敗（端末側のレート制限や
+  一時的な通信エラー）と「本当に最新」が区別できなかった。
+- 修正: UpdateChecker に直近の照会結果を保存する（last_result=成功・更新あり／
+  成功・最新／失敗、失敗時は last_http_code と last_fail_at）。HTTP ステータスは
+  getResponseCode() で取得し、200 以外は本文を読まず失敗として記録する。
+  失敗時は update_available を触らない（前回の成功結果を保持。金色⚙は
+  「成功・更新あり」の時だけ）。SettingsActivity は、失敗時にトーストを
+  「確認できませんでした（通信エラー）。時間をおいて再度お試しください」、
+  状態ラベルを「確認できませんでした（M/d HH:mm）」にし、アップデート欄の
+  注記に失敗理由（HTTPコード等）を小さく出す。
+- 変更なし: compareVersions の比較ロジック、照会間隔（成功12時間／失敗1時間）、
+  起動時（onResume の maybeCheckAsync）の相乗り方式。
+
 ## 技術方針（案）
 - Java＋Android標準APIのみ、外部ライブラリなし
 - minSdk 26 / targetSdk 34、署名・手動ビルド方式は CalendarDeck と同じ

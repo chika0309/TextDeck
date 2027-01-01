@@ -30,6 +30,12 @@ public final class UpdateChecker {
     private static final long INTERVAL_OK_MS = 12L * 60L * 60L * 1000L;
     private static final long INTERVAL_FAIL_MS = 60L * 60L * 1000L;
 
+    /** 直近の照会結果の種別 (v0.7.2: 失敗と「本当に最新」を区別するために保存する)。 */
+    public static final int RESULT_NONE = 0;
+    public static final int RESULT_OK_UPDATE = 1;
+    public static final int RESULT_OK_LATEST = 2;
+    public static final int RESULT_FAIL = 3;
+
     private UpdateChecker() {}
 
     private static SharedPreferences prefs(Context ctx) {
@@ -62,6 +68,21 @@ public final class UpdateChecker {
         return prefs(ctx).getLong("last_check_at", 0);
     }
 
+    /** 直近の照会結果の種別 (RESULT_*)。まだ照会していなければ RESULT_NONE。 */
+    public static int lastResult(Context ctx) {
+        return prefs(ctx).getInt("last_result", RESULT_NONE);
+    }
+
+    /** 直近の照会が失敗した時の HTTP ステータスコード。取れなかった場合は 0。 */
+    public static int lastHttpCode(Context ctx) {
+        return prefs(ctx).getInt("last_http_code", 0);
+    }
+
+    /** 直近の照会が失敗した時刻 (ミリ秒)。失敗が無ければ 0。 */
+    public static long lastFailAt(Context ctx) {
+        return prefs(ctx).getLong("last_fail_at", 0);
+    }
+
     /** 間隔が来ていれば裏側で確認する (ワーカースレッドを起こすだけ)。 */
     public static void maybeCheckAsync(Context ctx) {
         long nextDue = prefs(ctx).getLong("next_due", 0);
@@ -86,42 +107,62 @@ public final class UpdateChecker {
     static void check(Context ctx) {
         boolean ok = false;
         boolean changed = false;
+        boolean availNow = false;
+        int httpCode = 0;
         try {
             HttpURLConnection conn = (HttpURLConnection) new URL(API_URL).openConnection();
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             conn.setRequestProperty("User-Agent", "TextDeck/" + currentVersion(ctx));
             conn.setRequestProperty("Accept", "application/vnd.github+json");
-            StringBuilder sb = new StringBuilder();
-            try (BufferedReader br = new BufferedReader(
-                    new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
-                String line;
-                while ((line = br.readLine()) != null) sb.append(line);
-            } finally {
+            httpCode = conn.getResponseCode();
+            if (httpCode == HttpURLConnection.HTTP_OK) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                } finally {
+                    conn.disconnect();
+                }
+                JSONObject root = new JSONObject(sb.toString());
+                String tag = root.optString("tag_name", "");
+                String latest = tag.startsWith("v") ? tag.substring(1) : tag;
+                String url = root.optString("html_url", "");
+                if (!latest.isEmpty()) {
+                    boolean avail = compareVersions(latest, currentVersion(ctx)) > 0;
+                    SharedPreferences p = prefs(ctx);
+                    changed = avail != p.getBoolean("update_available", false);
+                    p.edit()
+                            .putString("latest_version", latest)
+                            .putString("latest_url", url)
+                            .putBoolean("update_available", avail)
+                            .apply();
+                    availNow = avail;
+                    ok = true;
+                }
+            } else {
                 conn.disconnect();
-            }
-            JSONObject root = new JSONObject(sb.toString());
-            String tag = root.optString("tag_name", "");
-            String latest = tag.startsWith("v") ? tag.substring(1) : tag;
-            String url = root.optString("html_url", "");
-            if (!latest.isEmpty()) {
-                boolean avail = compareVersions(latest, currentVersion(ctx)) > 0;
-                SharedPreferences p = prefs(ctx);
-                changed = avail != p.getBoolean("update_available", false);
-                p.edit()
-                        .putString("latest_version", latest)
-                        .putString("latest_url", url)
-                        .putBoolean("update_available", avail)
-                        .apply();
-                ok = true;
             }
         } catch (Exception ignored) {
         }
         long now = System.currentTimeMillis();
-        prefs(ctx).edit()
+        // v0.7.2: 直近の照会結果 (種別・HTTPコード・失敗時刻) を保存する。
+        // 失敗時は update_available を触らない (前回の成功結果を保持し、
+        // 失敗で金色⚙が誤って立つことも消えることもない)。
+        SharedPreferences.Editor ed = prefs(ctx).edit()
                 .putLong("last_check_at", now)
-                .putLong("next_due", now + (ok ? INTERVAL_OK_MS : INTERVAL_FAIL_MS))
-                .apply();
+                .putLong("next_due", now + (ok ? INTERVAL_OK_MS : INTERVAL_FAIL_MS));
+        if (ok) {
+            ed.putInt("last_result", availNow ? RESULT_OK_UPDATE : RESULT_OK_LATEST)
+                    .putInt("last_http_code", 0)
+                    .putLong("last_fail_at", 0);
+        } else {
+            ed.putInt("last_result", RESULT_FAIL)
+                    .putInt("last_http_code", httpCode)
+                    .putLong("last_fail_at", now);
+        }
+        ed.apply();
         // TextDeck にはウィジェットが無いので、ここでは再描画しない。
         // ツールバーの ⚙ の色は MainActivity が表示のたびに最新の状態で付ける。
         // (changed は将来の拡張用に計算だけしてある)

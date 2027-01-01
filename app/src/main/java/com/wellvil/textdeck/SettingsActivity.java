@@ -202,10 +202,16 @@ public class SettingsActivity extends Activity {
         addValueRow(cardUpdate, "アップデートを確認", updateStatusLabel(), v -> {
             Toast.makeText(this, "確認しています…", Toast.LENGTH_SHORT).show();
             UpdateChecker.checkNowAsync(this, () -> runOnUiThread(() -> {
-                Toast.makeText(this, UpdateChecker.hasUpdate(this)
-                                ? "新しいバージョン v" + UpdateChecker.latestVersion(this) + " があります"
-                                : "確認しました（最新の状態です）",
-                        Toast.LENGTH_LONG).show();
+                // v0.7.2: 照会に失敗した時は「最新の状態です」と誤表示しない
+                String msg;
+                if (UpdateChecker.lastResult(this) == UpdateChecker.RESULT_FAIL) {
+                    msg = "確認できませんでした（通信エラー）。時間をおいて再度お試しください";
+                } else if (UpdateChecker.hasUpdate(this)) {
+                    msg = "新しいバージョン v" + UpdateChecker.latestVersion(this) + " があります";
+                } else {
+                    msg = "確認しました（最新の状態です）";
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                 rebuild();
             }));
         }, true);
@@ -219,6 +225,13 @@ public class SettingsActivity extends Activity {
             }
         }, false);
         addNoteInCard(cardUpdate, UpdateChecker.latestUrl(this));
+        // v0.7.2: 直近の照会が失敗していれば、理由 (HTTPコード等) を小さく出す
+        if (UpdateChecker.lastResult(this) == UpdateChecker.RESULT_FAIL) {
+            int code = UpdateChecker.lastHttpCode(this);
+            addNoteInCard(cardUpdate, "前回の確認に失敗しました（"
+                    + (code > 0 ? "HTTP " + code : "通信エラー")
+                    + "）。時間をおいて「アップデートを確認」を押してください。");
+        }
 
         TextView ver = new TextView(this);
         ver.setText("TextDeck v" + UpdateChecker.currentVersion(this) + "\n作者: wellvil");
@@ -231,6 +244,17 @@ public class SettingsActivity extends Activity {
 
     /** アップデート欄の状態表示 (右側の値)。 */
     private String updateStatusLabel() {
+        // v0.7.2: 直近の照会が失敗なら、失敗と分かる表示にする (「最新版です」と誤表示しない)
+        if (UpdateChecker.lastResult(this) == UpdateChecker.RESULT_FAIL) {
+            long at = UpdateChecker.lastFailAt(this) > 0
+                    ? UpdateChecker.lastFailAt(this) : UpdateChecker.lastCheckAt(this);
+            if (at > 0) {
+                String when = new SimpleDateFormat("M/d HH:mm", Locale.JAPAN)
+                        .format(new Date(at));
+                return "確認できませんでした（" + when + "）";
+            }
+            return "確認できませんでした";
+        }
         if (UpdateChecker.hasUpdate(this)) {
             return "新しい版 v" + UpdateChecker.latestVersion(this) + " があります";
         }
