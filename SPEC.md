@@ -289,6 +289,65 @@
   インストールになり、旧 TinyEditor の設定・セッションは引き継がれない。
 - プロジェクトフォルダ名 ~/workspace/tiny-editor/ は変更しない。
 
+## v0.7.0 変更（2027-01-01 ツールバーのカスタマイズ）
+- ツールバーを大きく作り替える（ユーザー依頼・検討のうえ承認済み）。
+  - デフォルト配置は現行の9アイコンのまま
+  - 選択できるアクションを可能な限り増やす（セパレーター含む）。
+    追加候補: タブを閉じる／前のタブ／次のタブ／文字コード／改行コード／
+    言語切替／折り返し切替／行番号切替／フォント大／フォント小／先頭へ／
+    末尾へ／すべて選択／コピー／切り取り／貼り付け／日時を挿入
+  - 設定にカスタマイズ画面を作り、表示するアイコンの選択と順序変更
+    （↑↓・削除・追加）、デフォルトへ戻す操作を可能にする
+  - **登録数の上限は、画面の狭い方の幅（縦画面の横幅）を基準にする**
+    （ユーザーが決定）。アイコン1個＝約40dp、セパレーターは細幅として
+    換算し、合計が狭い方の幅に収まる範囲まで登録できる。縦・横どちらの
+    向きでも押しやすさが保たれる
+  - アイコンは均等割り付けを維持（セパレーターだけ細幅）
+  - 設定アイコンの金色表示（アップデート通知）は、置いた場所で効く
+- カレントタブの表示を分かりやすくする（ユーザー指摘「今の色だと区別が分かり辛い」）。
+  アクティブタブは本文の背景色と同色＋太字＋下辺にアクセント色の帯、
+  非アクティブタブはくすんだ背景色＋薄い文字色にする。色は現在パレットから取る。
+
+### v0.7.0 実装メモ（2027-01-01 納品時）
+- アクションカタログは新規クラス ToolbarCatalog に集約（キー／グリフ／日本語名）。
+  全26種＋セパレーター（sep、複数可）。グリフは charset=🔤、newline=⏎、
+  language=Aa、wrap=↵、lineNumbers=#、fontUp=A+、fontDown=A-、goTop=⤒、
+  goBottom=⤓、selectAll=▣、copy=⧉、cut=✂、paste=📋、insertDate=📅、
+  close=✕、prevTab=◀、nextTab=▶。
+- レイアウト保存: Prefs.toolbarLayout（List<String>）を SharedPreferences の
+  "toolbarLayout" にカンマ区切りで保存。未保存時はデフォルト9アイコン。
+  読み込み時に不正キーと（セパレーター以外の）重複を除去する。
+- 容量計算: 上限幅＝Configuration.smallestScreenWidthDp（回転に依存しない）。
+  使用幅＝アイコン数×40dp＋セパレーター数×14dp。使用幅＋追加コストが
+  上限を超える追加はカスタマイズ画面でグレーアウト＋理由トースト。
+  使用状況は「{上限}dp 中 {使用}dp 使用（あと約{残り/40}個分）」と表示。
+- カスタマイズ画面は新規 ToolbarCustomizeActivity（設定と同じカード／行の
+  デザイン）。現在のツールバー（↑↓✕つき行）、追加できるアイコン、
+  デフォルトに戻す（確認ダイアログつき）。変更は即保存し RESULT_OK を返し、
+  SettingsActivity 経由で MainActivity が refreshToolbar()（作り直し＋再配置）する。
+- 新アクションの実装: charset/newline/language は既存の chooseEncoding(false)/
+  chooseNewline()/chooseLanguage() を再利用。wrap/lineNumbers は Prefs トグル＋
+  applyPrefsToEditor()。fontUp/fontDown は設定と同じ選択肢 {11,13,15,17,19,22,26} の
+  刻み。prevTab/nextTab は switchTab で循環。close は closeTab(currentTab)。
+  goTop/goBottom は setSelection＋ensureCursorVisible()。copy/cut/paste は
+  ClipboardManager 経由で、cut/paste は通常編集（TextWatcher）としてアンドゥに乗る。
+  読専タブでは cut/paste/insertDate をトーストで案内して無効化。
+  insertDate は "yyyy/MM/dd HH:mm" をカーソル位置へ挿入。
+- ツールバー描画: buildToolbar() が Prefs の並びから構築。アイコンは weight=1 の
+  均等割り付け・高さ56dp・幅段階のマージンは従来どおり。セパレーターは
+  14dp 固定幅の中央に 1dp の縦線（0x66808080）、タップ不可。
+  settings アクションがある場合だけ金色⚙の参照を持ち、再構築後も applyUpdateSign()
+  で反映する。
+- カレントタブ表示: refreshTabs() で色をすべて現在パレットから取る。
+  アクティブ＝背景 prefs.colBg／文字 prefs.colText＋太字／下辺に prefs.colKeyword の
+  3dp 帯。非アクティブ＝colBg をグレー(0xFF7F7F7F)へ25%混ぜたくすんだ背景／
+  colText の alpha 150 の文字。タブバー全体の背景も非アクティブ色に揃えた。
+  ●・（読専）・×・最小高さ48dp・× 40dp は維持。
+- **カレントタブの表示を分かりやすくする**（2027-01-01 追加依頼）。
+  現状の薄い半透明色では区別が付きにくい。アクティブタブはエディタ背景色と
+  同色＋太字＋下辺にアクセント色の帯を入れ、非アクティブは一段くすませて
+  差をはっきりさせる。
+
 ## 技術方針（案）
 - Java＋Android標準APIのみ、外部ライブラリなし
 - minSdk 26 / targetSdk 34、署名・手動ビルド方式は CalendarDeck と同じ

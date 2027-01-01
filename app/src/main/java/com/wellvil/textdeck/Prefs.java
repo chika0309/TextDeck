@@ -22,6 +22,9 @@ public class Prefs {
     public String defaultNewline = "LF";
     public String backupFolderUri = null; // バックアップ保存先フォルダ（ツリーURI）。null=未設定（アプリ内）
     public String backupFolderName = null; // 保存先フォルダの表示名（トースト・設定画面用）
+    // ツールバーの並び（v0.7.0）: アクションキーの列。セパレーターは "sep" で複数可。
+    // 未保存時は ToolbarCatalog.DEFAULT_LAYOUT（従来の9アイコン）。
+    public java.util.List<String> toolbarLayout = new java.util.ArrayList<>(ToolbarCatalog.DEFAULT_LAYOUT);
 
     // ---------- 色（現在のテーマの色。エディタ適用側は従来どおりこのフィールドを読む） ----------
     public int colBg = Color.WHITE;
@@ -143,6 +146,11 @@ public class Prefs {
         p.defaultNewline = sp.getString("defNl", "LF");
         p.backupFolderUri = sp.getString("bakFolderUri", null);
         p.backupFolderName = sp.getString("bakFolderName", null);
+        // ツールバーの並び（v0.7.0）。キーが保存されている場合だけ読み、
+        // 不正なキー・重複は ToolbarCatalog.parse が除去する。未保存ならデフォルト。
+        if (sp.contains("toolbarLayout")) {
+            p.toolbarLayout = ToolbarCatalog.parse(sp.getString("toolbarLayout", ""));
+        }
         // 従来キー（〜v0.4.0）の色。現在の色フィールドの初期値として読み、
         // パレット未初期化の場合は移行処理の元データになる。
         int[] legacy = new int[COLOR_KEYS.length];
@@ -209,6 +217,7 @@ public class Prefs {
         else e.remove("bakFolderUri");
         if (backupFolderName != null) e.putString("bakFolderName", backupFolderName);
         else e.remove("bakFolderName");
+        e.putString("toolbarLayout", ToolbarCatalog.join(toolbarLayout));
         // テーマと両パレット（v0.5.0）
         e.putString("theme", theme);
         e.putBoolean("palettesInit", true);

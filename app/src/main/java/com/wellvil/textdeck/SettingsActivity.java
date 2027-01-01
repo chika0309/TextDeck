@@ -35,6 +35,7 @@ public class SettingsActivity extends Activity {
     /** 一覧から選ばれたアプリ内バックアップのパスを MainActivity へ返すための extra キー。 */
     public static final String EXTRA_OPEN_BACKUP = "openBackupPath";
     private static final int REQ_BACKUP_FOLDER = 2001;
+    private static final int REQ_TOOLBAR_CUSTOMIZE = 2002;
 
     private Prefs prefs;
     private LinearLayout root;
@@ -90,6 +91,9 @@ public class SettingsActivity extends Activity {
             new AlertDialog.Builder(this).setTitle("ツールバーの位置").setItems(items, (d, w) -> {
                 prefs.toolbarBottom = (w == 1); save(); rebuild();
             }).show();
+        }, true);
+        addValueRow(cardDisplay, "ツールバーをカスタマイズ", toolbarLayoutLabel(), v -> {
+            startActivityForResult(new Intent(this, ToolbarCustomizeActivity.class), REQ_TOOLBAR_CUSTOMIZE);
         }, true);
         addValueRow(cardDisplay, "現在行の表示", currentLineLabel(), v -> {
             String[] items = {"背景色", "下線のみ", "なし"};
@@ -428,9 +432,20 @@ public class SettingsActivity extends Activity {
         startActivityForResult(i, REQ_BACKUP_FOLDER);
     }
 
+    /** ツールバーのカスタマイズ行の右側表示（配置中の項目数）。 */
+    private String toolbarLayoutLabel() {
+        int n = prefs.toolbarLayout != null ? prefs.toolbarLayout.size() : 0;
+        return n + "項目";
+    }
+
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_TOOLBAR_CUSTOMIZE) {
+            // カスタマイズで変更があったら、表示を最新化し MainActivity へも伝える
+            if (res == RESULT_OK) { prefs = Prefs.load(this); setResult(RESULT_OK); rebuild(); }
+            return;
+        }
         if (req != REQ_BACKUP_FOLDER || res != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;

@@ -35,5 +35,10 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="設定" />
+
+        <activity
+            android:name=".ToolbarCustomizeActivity"
+            android:exported="false"
+            android:label="ツールバーをカスタマイズ" />
     </application>
 </manifest>

@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private EditorBackgroundView bgView;
     private EditorOverlayView overlay;
     private LinearLayout tabLayout;
+    private HorizontalScrollView tabScroll;
     private LinearLayout topHolder, bottomHolder;
     private LinearLayout toolbarBar;
     // アップデートのサイン用 (v0.6.1): ツールバーの ⚙ ボタンと、その通常色
@@ -118,7 +119,7 @@ public class MainActivity extends Activity {
         topHolder = new LinearLayout(this);
         root.addView(topHolder);
 
-        HorizontalScrollView tabScroll = new HorizontalScrollView(this);
+        tabScroll = new HorizontalScrollView(this);
         tabLayout = new LinearLayout(this);
         tabLayout.setOrientation(LinearLayout.HORIZONTAL);
         tabScroll.addView(tabLayout);
@@ -352,6 +353,8 @@ public class MainActivity extends Activity {
         // v0.4.0: アイコン同士が近く押しにくいとの指摘を受け、高さと間隔を広げた
         // v0.5.0: 画面幅（dp）に応じてアイコン間隔とバーの左右パディングを広げる。
         // 回転時は Activity が作り直されて buildToolbar が再実行されるため、新しい幅が反映される。
+        // v0.7.0: 並びは固定ではなく Prefs のツールバーレイアウト（カスタマイズ可能）から作る。
+        // セパレーターは固定細幅（14dp）でタップ不可。金色⚙の参照は毎回取り直す。
         int widthDp = getResources().getConfiguration().screenWidthDp;
         final int iconMarginDp, barPadDp;
         if (widthDp >= 720)      { iconMarginDp = 12; barPadDp = 16; }
@@ -361,27 +364,33 @@ public class MainActivity extends Activity {
         toolbarBar = new LinearLayout(this);
         toolbarBar.setOrientation(LinearLayout.HORIZONTAL);
         toolbarBar.setPadding(dp(barPadDp), dp(4), dp(barPadDp), dp(4));
-        // {アイコン, ツールチップ/説明, アクションキー}
-        String[][] items = {
-                {"📄", "新規", "new"},
-                {"📂", "開く（ファイル／フォルダ）", "open"},
-                {"💾", "保存", "save"},
-                {"📑", "名前を付けて保存", "saveAs"},
-                {"↩", "元に戻す", "undo"},
-                {"↪", "やり直し", "redo"},
-                {"🔍", "検索・置換", "search"},
-                {"↕", "行へ移動", "goto"},
-                {"⚙", "設定", "settings"},
-        };
-        for (String[] it : items) {
+        toolbarSettingsBtn = null;
+        List<String> layout = (prefs != null && prefs.toolbarLayout != null)
+                ? prefs.toolbarLayout : ToolbarCatalog.DEFAULT_LAYOUT;
+        for (String key : layout) {
+            ToolbarCatalog.Item item = ToolbarCatalog.itemFor(key);
+            if (item == null) continue;
+            if (ToolbarCatalog.SEP.equals(key)) {
+                // セパレーター: 固定細幅の中央に縦線。タップ不可
+                LinearLayout sepBox = new LinearLayout(this);
+                sepBox.setGravity(Gravity.CENTER);
+                sepBox.setContentDescription(item.name);
+                sepBox.setLayoutParams(new LinearLayout.LayoutParams(dp(ToolbarCatalog.SEP_WIDTH_DP), dp(56)));
+                View line = new View(this);
+                line.setBackgroundColor(0x66808080);
+                line.setLayoutParams(new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(28)));
+                sepBox.addView(line);
+                toolbarBar.addView(sepBox);
+                continue;
+            }
             // v0.3.0: フラットタイプ（背景透明・影なしの TextView ベース）。
             // 押下フィードバックはテーマのリップル（selectableItemBackgroundBorderless）。
             TextView b = new TextView(this);
-            b.setText(it[0]);
+            b.setText(item.glyph);
             b.setTextSize(18); // グリフは少し小さめにして中央に置き、押し間違いを減らす
             b.setGravity(Gravity.CENTER);
-            b.setContentDescription(it[1]);
-            b.setTooltipText(it[1]); // 長押しで表示（API 26+）
+            b.setContentDescription(item.name);
+            b.setTooltipText(item.name); // 長押しで表示（API 26+）
             b.setClickable(true);
             b.setFocusable(true);
             TypedValue tv = new TypedValue();
@@ -393,8 +402,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(56), 1f);
             blp.setMargins(dp(iconMarginDp), 0, dp(iconMarginDp), 0);
             b.setLayoutParams(blp);
-            final String key = it[2];
-            b.setOnClickListener(v -> onToolbar(key));
+            final String k = key;
+            b.setOnClickListener(v -> onToolbar(k));
             toolbarBar.addView(b);
             if ("settings".equals(key)) {
                 toolbarSettingsBtn = b;
@@ -402,6 +411,15 @@ public class MainActivity extends Activity {
             }
         }
         applyUpdateSign();
+    }
+
+    /** ツールバーを作り直して再配置する（設定・カスタマイズから戻った時に使う）。 */
+    private void refreshToolbar() {
+        if (toolbarBar != null && toolbarBar.getParent() != null) {
+            ((ViewGroup) toolbarBar.getParent()).removeView(toolbarBar);
+        }
+        buildToolbar();
+        placeToolbar();
     }
 
     /** 新しい版がある間はツールバーの ⚙ を金色にする (v0.6.1、通知の代わり)。 */
@@ -436,7 +454,121 @@ public class MainActivity extends Activity {
             case "search": toggleSearchBar(true); break;
             case "goto": gotoLine(); break;
             case "settings": startActivityForResult(new Intent(this, SettingsActivity.class), REQ_SETTINGS); break;
+            // v0.7.0: カスタマイズで追加できるアクション
+            case "close": if (currentTab >= 0) closeTab(currentTab); break;
+            case "prevTab": switchTabRelative(-1); break;
+            case "nextTab": switchTabRelative(1); break;
+            case "charset": chooseEncoding(false); break;
+            case "newline": chooseNewline(); break;
+            case "language": chooseLanguage(); break;
+            case "wrap": toggleWrap(); break;
+            case "lineNumbers": toggleLineNumbers(); break;
+            case "fontUp": changeFontSize(1); break;
+            case "fontDown": changeFontSize(-1); break;
+            case "goTop": goToEdge(true); break;
+            case "goBottom": goToEdge(false); break;
+            case "selectAll": editor.requestFocus(); editor.selectAll(); break;
+            case "copy": copySelection(false); break;
+            case "cut": copySelection(true); break;
+            case "paste": pasteFromClipboard(); break;
+            case "insertDate": insertDateTime(); break;
         }
+    }
+
+    // ---------- ツールバーの追加アクション（v0.7.0） ----------
+
+    /** 前／次のタブへ循環移動する（端では反対端へ回る）。 */
+    private void switchTabRelative(int delta) {
+        if (tabs.size() <= 1 || currentTab < 0) return;
+        int idx = (currentTab + delta + tabs.size()) % tabs.size();
+        switchTab(idx);
+    }
+
+    private void toggleWrap() {
+        prefs.wrap = !prefs.wrap;
+        prefs.save(this);
+        applyPrefsToEditor();
+        toast("折り返し: " + (prefs.wrap ? "ON" : "OFF"));
+    }
+
+    private void toggleLineNumbers() {
+        prefs.showLineNumbers = !prefs.showLineNumbers;
+        prefs.save(this);
+        applyPrefsToEditor();
+        toast("行番号: " + (prefs.showLineNumbers ? "表示" : "非表示"));
+    }
+
+    /** フォントサイズを設定画面と同じ選択肢（11〜26sp）の刻みで増減する。 */
+    private void changeFontSize(int delta) {
+        int[] steps = {11, 13, 15, 17, 19, 22, 26};
+        int cur = prefs.fontSizeSp;
+        int next;
+        if (delta > 0) {
+            next = steps[steps.length - 1];
+            for (int s : steps) { if (s > cur) { next = s; break; } }
+        } else {
+            next = steps[0];
+            for (int i = steps.length - 1; i >= 0; i--) { if (steps[i] < cur) { next = steps[i]; break; } }
+        }
+        if (next == cur) { toast("フォントサイズは " + cur + "sp です"); return; }
+        prefs.fontSizeSp = next;
+        prefs.save(this);
+        applyPrefsToEditor();
+        toast("フォントサイズ: " + next + "sp");
+    }
+
+    /** カーソルを先頭／末尾へ移動する（スクロールは選択リスナー経由で親が追随する）。 */
+    private void goToEdge(boolean top) {
+        editor.requestFocus();
+        editor.setSelection(top ? 0 : editor.length());
+        ensureCursorVisible();
+    }
+
+    /** 選択範囲をクリップボードへコピーする。cut=true の時は切り取り（読専では不可）。 */
+    private void copySelection(boolean cut) {
+        TabState t = cur(); if (t == null) return;
+        if (cut && t.readOnly) { toast("読み取り専用のため切り取りできません"); return; }
+        int s = editor.getSelectionStart(), e = editor.getSelectionEnd();
+        if (s < 0 || e <= s) { toast("選択されていません"); return; }
+        CharSequence text = editor.getText().subSequence(s, e);
+        android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm == null) return;
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("TextDeck", text));
+        if (cut) {
+            // 通常の編集として消す（TextWatcher 経由でアンドゥ履歴・未保存フラグに乗る）
+            editor.getText().replace(s, e, "");
+            toast("切り取りました");
+        } else {
+            toast("コピーしました");
+        }
+    }
+
+    private void pasteFromClipboard() {
+        TabState t = cur(); if (t == null) return;
+        if (t.readOnly) { toast("読み取り専用のため貼り付けできません"); return; }
+        android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null
+                || cm.getPrimaryClip().getItemCount() == 0) {
+            toast("クリップボードが空です"); return;
+        }
+        CharSequence clip = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+        if (clip == null || clip.length() == 0) { toast("クリップボードが空です"); return; }
+        int s = Math.max(0, editor.getSelectionStart()), e = Math.max(s, editor.getSelectionEnd());
+        editor.requestFocus();
+        editor.getText().replace(s, e, clip); // 通常の編集としてアンドゥ履歴に乗る
+    }
+
+    /** カーソル位置へ現在日時（yyyy/MM/dd HH:mm）を挿入する。 */
+    private void insertDateTime() {
+        TabState t = cur(); if (t == null) return;
+        if (t.readOnly) { toast("読み取り専用のため挿入できません"); return; }
+        String now = new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.JAPAN)
+                .format(new java.util.Date());
+        int s = Math.max(0, editor.getSelectionStart()), e = Math.max(s, editor.getSelectionEnd());
+        editor.requestFocus();
+        editor.getText().replace(s, e, now); // 通常の編集としてアンドゥ履歴に乗る
     }
 
     /** 「開く」と「フォルダ」を統合したボタン: タップで選択ダイアログを出す。 */
@@ -598,30 +730,61 @@ public class MainActivity extends Activity {
         scheduleSessionSave();
     }
 
+    /** 2色を ratio（0..1、c2 の割合）で混ぜる。タブのくすんだ背景色を作るのに使う。 */
+    private static int blendColor(int c1, int c2, float ratio) {
+        int r = (int) (android.graphics.Color.red(c1) + (android.graphics.Color.red(c2) - android.graphics.Color.red(c1)) * ratio);
+        int g = (int) (android.graphics.Color.green(c1) + (android.graphics.Color.green(c2) - android.graphics.Color.green(c1)) * ratio);
+        int b = (int) (android.graphics.Color.blue(c1) + (android.graphics.Color.blue(c2) - android.graphics.Color.blue(c1)) * ratio);
+        return android.graphics.Color.rgb(r, g, b);
+    }
+
     private void refreshTabs() {
         tabLayout.removeAllViews();
+        // v0.7.0: カレントタブの区別をはっきりさせる。色はすべて Prefs の現在パレットから取る
+        // （テーマ・カスタム色のどちらでも破綻しない）。
+        // - アクティブ: 背景＝本文の背景色（本文エリアと一体に見せる）、文字＝本文の文字色＋太字、
+        //   下辺にアクセント色（キーワード色）の 3dp の帯
+        // - 非アクティブ: 背景色をグレー寄りにくすませた背景＋やや薄い文字色で一段落とす
+        // - タブバー全体の背景も非アクティブ色に揃える
+        final int activeBg = prefs.colBg;
+        final int activeText = prefs.colText;
+        final int accent = prefs.colKeyword;
+        final int inactiveBg = blendColor(prefs.colBg, 0xFF7F7F7F, 0.25f);
+        final int inactiveText = android.graphics.Color.argb(150,
+                android.graphics.Color.red(prefs.colText),
+                android.graphics.Color.green(prefs.colText),
+                android.graphics.Color.blue(prefs.colText));
+        if (tabScroll != null) tabScroll.setBackgroundColor(inactiveBg);
         for (int i = 0; i < tabs.size(); i++) {
             final int idx = i;
             TabState t = tabs.get(i);
+            final boolean active = (i == currentTab);
             // 「ファイル名＋×」のカスタム表示。×タップでそのタブを閉じる
             // v0.5.0: 薄くてミスタップするとの指摘を受け、タブ全体の高さと × のタッチ領域を広げた
+            // v0.7.0: 縦並び（本文行＋下辺の帯）にして、アクティブタブには帯を出す
             LinearLayout tabView = new LinearLayout(this);
-            tabView.setOrientation(LinearLayout.HORIZONTAL);
-            tabView.setGravity(Gravity.CENTER_VERTICAL);
+            tabView.setOrientation(LinearLayout.VERTICAL);
             tabView.setMinimumHeight(dp(48));
-            tabView.setPadding(dp(12), dp(6), dp(4), dp(6));
-            if (i == currentTab) tabView.setBackgroundColor(0x22000000);
+            tabView.setBackgroundColor(active ? activeBg : inactiveBg);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(6), dp(4), dp(3));
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 0, 1f));
             TextView nameTv = new TextView(this);
             nameTv.setText((t.dirty ? "● " : "") + t.displayName + (t.readOnly ? " (読専)" : ""));
             nameTv.setTextSize(15);
             nameTv.setPadding(0, dp(4), 0, dp(4));
-            if (i == currentTab) nameTv.setTypeface(null, Typeface.BOLD);
+            nameTv.setTextColor(active ? activeText : inactiveText);
+            if (active) nameTv.setTypeface(null, Typeface.BOLD);
             nameTv.setOnClickListener(v -> switchTab(idx));
-            tabView.addView(nameTv);
+            row.addView(nameTv);
             TextView closeTv = new TextView(this);
             closeTv.setText("✕");
             closeTv.setTextSize(15);
             closeTv.setGravity(Gravity.CENTER);
+            closeTv.setTextColor(active ? activeText : inactiveText);
             // × のタップ範囲は最低 40dp × 40dp を確保する（見た目の文字より広く取る）
             closeTv.setMinWidth(dp(40));
             closeTv.setMinHeight(dp(40));
@@ -630,7 +793,14 @@ public class MainActivity extends Activity {
             closeTv.setLayoutParams(closeLp);
             closeTv.setContentDescription("タブを閉じる");
             closeTv.setOnClickListener(v -> closeTab(idx));
-            tabView.addView(closeTv);
+            row.addView(closeTv);
+            tabView.addView(row);
+            // 下辺の帯: アクティブだけアクセント色、非アクティブは透明（高さは揃える）
+            View strip = new View(this);
+            strip.setBackgroundColor(active ? accent : android.graphics.Color.TRANSPARENT);
+            strip.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
+            tabView.addView(strip);
             tabLayout.addView(tabView);
         }
     }
@@ -807,10 +977,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (res != RESULT_OK || data == null) { if (req == REQ_SETTINGS) { prefs = Prefs.load(this); applyPrefsToEditor(); placeToolbar(); } return; }
+        if (res != RESULT_OK || data == null) { if (req == REQ_SETTINGS) { prefs = Prefs.load(this); applyPrefsToEditor(); refreshToolbar(); } return; }
         Uri uri = data.getData();
         if (req == REQ_SETTINGS) {
-            prefs = Prefs.load(this); applyPrefsToEditor(); placeToolbar();
+            prefs = Prefs.load(this); applyPrefsToEditor(); refreshToolbar();
             // セッション復元をOFFに切り替えたら、保存済みセッションは使わない（破棄する）
             if (!prefs.restoreSession) SessionStore.clear(this);
             // 設定の「アプリ内バックアップの一覧」から開くよう指示された場合
